@@ -1,0 +1,132 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Field-Flow — Launcher</title>
+<link rel="stylesheet" href="css/shared.css" />
+<style>
+  body { background: radial-gradient(circle at 30% 0%, #1a2334, #05070c 70%); }
+  .wrap { max-width: 920px; margin: 0 auto; padding: 70px 24px 40px; }
+  .brand { display: flex; align-items: center; gap: 14px; margin-bottom: 12px; }
+  .brand-mark {
+    width: 48px; height: 48px; border-radius: 11px;
+    background: linear-gradient(135deg, var(--accent), #ff5e1a);
+    display: grid; place-items: center;
+    font-weight: 800; color: #1a1005; font-size: 20px;
+  }
+  h1 { margin: 0; font-size: 32px; letter-spacing: -.3px; }
+  h1 small { color: var(--text-dim); font-weight: 400; margin-left: 10px; font-size: 14px; }
+  .intro { color: var(--text-dim); font-size: 15px; line-height: 1.6; max-width: 660px; margin: 10px 0 36px; }
+  .roles { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; }
+  @media (max-width: 720px) { .roles { grid-template-columns: 1fr; } }
+  .role {
+    display: block;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    padding: 26px 22px;
+    text-decoration: none; color: inherit;
+    transition: transform .14s, border-color .14s, background .14s;
+    position: relative; overflow: hidden;
+  }
+  .role:hover { transform: translateY(-3px); border-color: var(--accent); background: var(--surface-3); }
+  .role .emoji { font-size: 34px; line-height: 1; }
+  .role h2 { margin: 12px 0 6px; font-size: 20px; }
+  .role p { margin: 0; color: var(--text-dim); font-size: 13px; line-height: 1.5; }
+  .role .cta {
+    margin-top: 18px;
+    display: inline-flex; align-items: center; gap: 6px;
+    color: var(--accent); font-weight: 600; font-size: 13px;
+  }
+  .role .tag {
+    position: absolute; top: 14px; right: 14px;
+    font-size: 10px; letter-spacing: .8px; text-transform: uppercase;
+    color: var(--text-dim); background: var(--surface-2);
+    padding: 3px 8px; border-radius: 999px;
+  }
+  .feature-row {
+    display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px;
+    margin-top: 28px;
+  }
+  @media (max-width: 720px) { .feature-row { grid-template-columns: 1fr 1fr; } }
+  .feat {
+    background: var(--surface); border: 1px solid var(--border);
+    border-radius: 10px; padding: 14px;
+  }
+  .feat h3 { margin: 0 0 4px; font-size: 13px; color: var(--accent); }
+  .feat p { margin: 0; font-size: 12px; color: var(--text-dim); line-height: 1.45; }
+
+  .note {
+    margin-top: 30px; padding: 18px 20px;
+    background: var(--surface); border: 1px solid var(--border);
+    border-radius: 12px;
+    font-size: 13px; line-height: 1.6; color: var(--text-dim);
+  }
+  .note strong { color: var(--text); }
+  .note code { background: var(--surface-2); padding: 2px 6px; border-radius: 4px; font-size: 12px; color: var(--text); }
+  .footer { margin-top: 28px; font-size: 12px; color: var(--text-dim-2); text-align: center; }
+  .footer a { color: var(--text-dim); text-decoration: none; border-bottom: 1px dashed currentColor; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="brand">
+    <div class="brand-mark">CF</div>
+    <h1>Field-Flow <small>prototype</small></h1>
+  </div>
+  <p class="intro">
+    A two-sided contractor dispatch demo. Open both apps in separate windows
+    (or tabs) to watch updates propagate live: post a job in the dispatcher
+    hub, accept and clock in from the contractor app, and the activity shows
+    up everywhere as it happens.
+  </p>
+
+  <div class="roles">
+    <a class="role" href="contractor.html">
+      <span class="tag">Mobile UI</span>
+      <div class="emoji">&#128295;</div>
+      <h2>Contractor (Field app)</h2>
+      <p>
+        Pick a contractor identity, accept jobs, clock in/out, capture
+        photos, log materials, generate a branded PDF invoice.
+      </p>
+      <div class="cta">Open field app &rarr;</div>
+    </a>
+
+    <a class="role" href="admin.html">
+      <span class="tag">Desktop UI</span>
+      <div class="emoji">&#128202;</div>
+      <h2>Dispatcher (Admin hub)</h2>
+      <p>
+        Post new jobs with one-click address geocoding, watch crew live
+        (timer + projected rate), edit the price book, drill into per-job
+        timelines and photo galleries.
+      </p>
+      <div class="cta">Open dispatch hub &rarr;</div>
+    </a>
+  </div>
+
+  <div class="feature-row">
+    <div class="feat"><h3>Multi-contractor</h3><p>Per-tab identity via sessionStorage. Two browser tabs = two crew members.</p></div>
+    <div class="feat"><h3>Pluggable backend</h3><p>LocalStorage by default; flip a switch to Firestore. See README.</p></div>
+    <div class="feat"><h3>Photos &amp; PDF</h3><p>Compressed JPEG capture per job; jsPDF invoice export with photo appendix.</p></div>
+    <div class="feat"><h3>Geocoding &amp; timeline</h3><p>Address lookup via OSM/Nominatim; full audit log per job.</p></div>
+  </div>
+
+  <div class="note">
+    <strong>How the sync works:</strong> Both apps share a single store
+    (currently <code>localStorage</code> key <code>cff-state-v2</code>) and
+    subscribe to its change channel — the <code>storage</code> event for
+    localStorage, or <code>onSnapshot</code> when Firestore is wired up.
+    Either way the UI code is identical; the adapter pattern keeps the swap
+    one configuration line. See <code>README.md</code> for the Firestore
+    setup walkthrough.
+  </div>
+
+  <div class="footer">
+    <a href="smoke-test.html">Run smoke test &rarr;</a> · Prototype · 2026
+  </div>
+</div>
+</body>
+</html>

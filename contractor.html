@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<title>Field-Flow · Contractor</title>
+<link rel="stylesheet" href="css/shared.css" />
+<link rel="stylesheet" href="css/contractor.css" />
+</head>
+<body>
+
+<div class="device-shell">
+  <header class="app-header">
+    <div class="header-row">
+      <div class="brand">
+        <div class="brand-mark">CF</div>
+        <div>
+          <h1>Field-Flow</h1>
+          <small>Contractor App</small>
+        </div>
+      </div>
+      <button id="who-chip" class="who-chip" title="Switch contractor">
+        <span class="av" id="who-av">?</span>
+        <span class="name" id="who-name">—</span>
+        <span class="swap">▾</span>
+      </button>
+    </div>
+    <div style="margin-top:10px; display:flex; align-items:center; gap:8px;">
+      <span id="status-pill" class="status-pill"><span class="dot"></span><span id="status-text">Off the clock</span></span>
+    </div>
+  </header>
+
+  <main class="view-container" id="view"></main>
+
+  <nav class="bottom-nav">
+    <button class="tab-btn active" data-tab="available">
+      <svg viewBox="0 0 24 24"><path d="M12 2 1 9l11 7 9-5.7V17h2V9zM5 13.2v4l7 4 7-4v-4l-7 4z"/></svg>
+      <span>Available</span>
+      <span class="badge" id="badge-available" style="display:none;">0</span>
+    </button>
+    <button class="tab-btn" data-tab="mine">
+      <svg viewBox="0 0 24 24"><path d="M9 11.7 4.8 7.5 3.4 8.9l5.6 5.6L21 2.9 19.6 1.5z"/><path d="M19 13v6H5V5h9V3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-8z"/></svg>
+      <span>My Jobs</span>
+    </button>
+    <button class="tab-btn" data-tab="active">
+      <svg viewBox="0 0 24 24"><path d="M12 2a10 10 0 1 0 10 10A10 10 0 0 0 12 2m1 11h-2V7h2z"/></svg>
+      <span>Active</span>
+    </button>
+    <button class="tab-btn" data-tab="invoices">
+      <svg viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8zm0 7V3.5L19.5 9z"/></svg>
+      <span>Invoices</span>
+    </button>
+  </nav>
+
+  <div class="dev-footer">
+    <a id="devReset">Reset demo data</a> ·
+    <a id="devSwitch">Switch contractor</a>
+  </div>
+</div>
+
+<div id="toast" class="toast"></div>
+<div id="photo-viewer" class="photo-viewer"><button class="close" aria-label="Close">×</button><img alt="" /></div>
+<div id="sheet-host"></div>
+
+<!--
+  Script load order matters — each module attaches to window.CFF and depends
+  on prior ones. Keep this list in sync with admin.html.
+-->
+<script src="js/utils.js"></script>
+<script src="js/seed-data.js"></script>
+<script src="js/store.js"></script>
+<script src="js/state-helpers.js"></script>
+<script src="js/identity.js"></script>
+<script src="js/photos.js"></script>
+<script src="js/geocode.js"></script>
+<script src="js/pdf.js"></script>
+<script src="js/contractor.js"></script>
+</body>
+</html>

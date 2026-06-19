@@ -1,0 +1,590 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Field-Flow Smoke Test</title>
+<link rel="stylesheet" href="css/shared.css" />
+<style>
+  /* Smoke-test-only layout. Re-uses tokens from shared.css. */
+  body { background: #05070c; min-height: 100vh; }
+  .layout {
+    display: grid;
+    grid-template-columns: minmax(420px, 1fr) minmax(380px, 1.2fr) minmax(380px, 1fr);
+    grid-template-rows: 64px 1fr;
+    min-height: 100vh;
+  }
+  @media (max-width: 1300px) {
+    .layout { grid-template-columns: 1fr; grid-template-rows: 64px 380px 380px 1fr; }
+    iframe.app { height: 100% !important; }
+  }
+  header {
+    grid-column: 1 / -1;
+    display: flex; align-items: center; gap: 14px;
+    padding: 0 22px;
+    background: linear-gradient(180deg, #131925, #0e1420);
+    border-bottom: 1px solid var(--border);
+  }
+  .brand-mark {
+    width: 32px; height: 32px; border-radius: 7px;
+    background: linear-gradient(135deg, var(--accent), #ff5e1a);
+    display: grid; place-items: center;
+    font-weight: 800; color: #1a1005; font-size: 13px;
+  }
+  h1 { margin: 0; font-size: 16px; font-weight: 600; letter-spacing: .2px; }
+  h1 small { color: var(--text-dim); font-weight: 400; margin-left: 8px; font-size: 12px; }
+  .controls { margin-left: auto; display: flex; gap: 8px; align-items: center; }
+
+  .panel {
+    border-right: 1px solid var(--border);
+    display: flex; flex-direction: column;
+    min-height: 0;
+  }
+  .panel:last-child { border-right: 0; }
+  .panel-head {
+    padding: 10px 14px;
+    background: var(--surface);
+    border-bottom: 1px solid var(--border);
+    font-size: 11px; letter-spacing: 1.2px; text-transform: uppercase;
+    color: var(--text-dim);
+    display: flex; align-items: center; justify-content: space-between;
+  }
+  iframe.app {
+    flex: 1; width: 100%; border: 0; background: #fff;
+    min-height: 0;
+  }
+
+  .console {
+    background: #05070c;
+    flex: 1; overflow-y: auto;
+    padding: 12px 14px;
+    font-family: ui-monospace, SFMono-Regular, monospace;
+    font-size: 12px; line-height: 1.55;
+  }
+  .row { padding: 3px 0; display: flex; gap: 10px; }
+  .row .glyph { width: 16px; flex-shrink: 0; font-weight: 700; }
+  .row.pass .glyph { color: var(--success); }
+  .row.fail .glyph { color: var(--danger); }
+  .row.info .glyph { color: var(--text-dim); }
+  .row.head { color: var(--accent); margin-top: 8px; font-weight: 700; }
+  .row.fail .msg { color: #ffb3b3; }
+  .row.summary {
+    margin-top: 14px; padding-top: 12px;
+    border-top: 1px solid var(--border);
+    font-size: 13px; font-weight: 700;
+  }
+  .row.summary.ok { color: var(--success); }
+  .row.summary.bad { color: var(--danger); }
+  .row .detail { color: var(--text-dim); margin-left: 26px; font-size: 11px; }
+
+  .badge {
+    font-size: 10px; letter-spacing: .8px; text-transform: uppercase;
+    padding: 2px 8px; border-radius: 4px; font-weight: 700;
+  }
+  .badge.idle    { background: var(--surface-2); color: var(--text-dim); }
+  .badge.running { background: rgba(255,200,61,.15); color: var(--warn); }
+  .badge.pass    { background: rgba(61,220,132,.15); color: var(--success); }
+  .badge.fail    { background: rgba(255,92,92,.15); color: var(--danger); }
+</style>
+</head>
+<body>
+
+<div class="layout">
+  <header>
+    <div class="brand-mark">CF</div>
+    <h1>Field-Flow Smoke Test <small>drives both apps and asserts the design-doc operational flow</small></h1>
+    <div class="controls">
+      <span class="badge idle" id="statusBadge">idle</span>
+      <button class="btn sm" id="resetBtn">Reset state</button>
+      <button class="btn sm primary" id="runBtn">Run smoke test</button>
+    </div>
+  </header>
+
+  <div class="panel">
+    <div class="panel-head">Contractor (field app) <span id="contractorStatus" class="badge idle">loading</span></div>
+    <iframe class="app" id="contractor" src="contractor.html?as=c-mike"></iframe>
+  </div>
+
+  <div class="panel">
+    <div class="panel-head">Test console <span id="testCount" class="badge idle">0/0</span></div>
+    <div class="console" id="console">
+      <div class="row info"><span class="glyph">·</span><span>Click <b>Run smoke test</b> to start. Tests execute against the live iframes.</span></div>
+    </div>
+  </div>
+
+  <div class="panel">
+    <div class="panel-head">Admin (dispatch hub) <span id="adminStatus" class="badge idle">loading</span></div>
+    <iframe class="app" id="admin" src="admin.html?as=c-aisha"></iframe>
+  </div>
+</div>
+
+<script>
+/* =======================================================================
+   FIELD-FLOW SMOKE TEST RUNNER (post-rewrite, schemaVersion: 2)
+
+   Drives both apps via the globals exposed in contractor.js and admin.js
+   (acceptJob, clockIn, generateInvoice, createJob, …). Reads state through
+   the same localStorage key the apps share, so cross-tab propagation can
+   be observed end-to-end.
+
+   The apps now show an identity picker on first load — the runner picks an
+   identity for each iframe before running the suite, so the picker overlay
+   isn't sitting on top of the app for the user-visible portion of the test.
+   ======================================================================= */
+
+const STORAGE_KEY     = 'cff-state-v2';
+const SESSION_KEY     = 'cff-current-contractor';
+const CONTRACTOR_ID   = 'c-mike';
+const ADMIN_ID        = 'c-aisha';
+
+const consoleEl   = document.getElementById('console');
+const statusBadge = document.getElementById('statusBadge');
+const testCountEl = document.getElementById('testCount');
+const cIframe     = document.getElementById('contractor');
+const aIframe     = document.getElementById('admin');
+const cStatus     = document.getElementById('contractorStatus');
+const aStatus     = document.getElementById('adminStatus');
+
+/* ---------- mini test framework ---------- */
+const tests = [];
+function test(name, fn) { tests.push({ name, fn }); }
+function describe(label) { tests.push({ section: label }); }
+
+function logRow({ glyph, msg, detail, cls }) {
+  const row = document.createElement('div');
+  row.className = 'row ' + cls;
+  const g = document.createElement('span'); g.className = 'glyph'; g.innerHTML = glyph;
+  const m = document.createElement('span'); m.className = 'msg';   m.innerHTML = msg;
+  row.append(g, m);
+  if (detail) {
+    const d = document.createElement('div');
+    d.className = 'detail'; d.textContent = detail;
+    row.appendChild(d);
+  }
+  consoleEl.appendChild(row);
+  consoleEl.scrollTop = consoleEl.scrollHeight;
+}
+
+function expect(actual) {
+  const fail = (msg) => { const e = new Error(msg); e._expectFail = true; throw e; };
+  return {
+    toBe: (exp) => { if (actual !== exp) fail(`expected ${JSON.stringify(exp)}, got ${JSON.stringify(actual)}`); },
+    toEqual: (exp) => { if (JSON.stringify(actual) !== JSON.stringify(exp)) fail(`expected ${JSON.stringify(exp)}, got ${JSON.stringify(actual)}`); },
+    toBeCloseTo: (exp, prec = 2) => { if (Math.abs(actual - exp) > Math.pow(10, -prec) / 2) fail(`expected ~${exp} (±${Math.pow(10,-prec)/2}), got ${actual}`); },
+    toBeGreaterThan: (exp) => { if (!(actual > exp)) fail(`expected > ${exp}, got ${actual}`); },
+    toBeGreaterThanOrEqual: (exp) => { if (!(actual >= exp)) fail(`expected ≥ ${exp}, got ${actual}`); },
+    toBeTruthy: () => { if (!actual) fail(`expected truthy, got ${JSON.stringify(actual)}`); },
+    toBeNull: () => { if (actual != null && actual !== undefined) fail(`expected null/undef, got ${JSON.stringify(actual)}`); },
+    toContain: (needle) => {
+      const ok = typeof actual === 'string' ? actual.includes(needle)
+                : Array.isArray(actual) ? actual.includes(needle)
+                : false;
+      if (!ok) fail(`expected to contain ${JSON.stringify(needle)}, got ${JSON.stringify(actual)}`);
+    },
+    toMatchObject: (exp) => {
+      for (const k of Object.keys(exp)) {
+        if (JSON.stringify(actual?.[k]) !== JSON.stringify(exp[k])) {
+          fail(`mismatch on .${k}: expected ${JSON.stringify(exp[k])}, got ${JSON.stringify(actual?.[k])}`);
+        }
+      }
+    },
+  };
+}
+
+/* ---------- helpers ---------- */
+const wait = ms => new Promise(r => setTimeout(r, ms));
+
+function getState() {
+  // Prefer the live in-memory state from one of the iframes; fall back to
+  // localStorage if the apps haven't booted yet.
+  try {
+    const s = cIframe.contentWindow?.getState?.();
+    if (s) return s;
+  } catch {}
+  try { return JSON.parse(localStorage.getItem(STORAGE_KEY) || 'null'); }
+  catch { return null; }
+}
+
+function getJob(jobId) {
+  return getState()?.jobs?.find(j => j.job_id === jobId);
+}
+function getMaterial(sku) {
+  return getState()?.materialDb?.find(m => m.sku === sku);
+}
+
+function cWin() { return cIframe.contentWindow; }
+function aWin() { return aIframe.contentWindow; }
+
+function waitFor(predicate, { timeout = 4000, interval = 50, label = '' } = {}) {
+  return new Promise((resolve, reject) => {
+    const start = Date.now();
+    const tick = () => {
+      try { if (predicate()) return resolve(); } catch {}
+      if (Date.now() - start > timeout) return reject(new Error('timeout waiting for: ' + label));
+      setTimeout(tick, interval);
+    };
+    tick();
+  });
+}
+
+async function reloadFrame(frame) {
+  return new Promise(resolve => {
+    const onLoad = () => { frame.removeEventListener('load', onLoad); resolve(); };
+    frame.addEventListener('load', onLoad);
+    frame.contentWindow.location.reload();
+  });
+}
+
+async function resetAll() {
+  // Wipe the shared store. Identity is seeded per-iframe via the ?as=<id>
+  // query param baked into each iframe's src — we deliberately do NOT use
+  // sessionStorage here, because two same-origin iframes inside one
+  // top-level browsing context share sessionStorage and would clobber each
+  // other. identity.js reads the URL override on load.
+  localStorage.removeItem(STORAGE_KEY);
+  // Best-effort: clear any stale per-iframe identity so a previous run can't
+  // bleed through. (The URL override wins regardless, but this keeps state
+  // tidy for hand-driven debugging between runs.)
+  try { cIframe.contentWindow.sessionStorage.removeItem(SESSION_KEY); } catch {}
+  try { aIframe.contentWindow.sessionStorage.removeItem(SESSION_KEY); } catch {}
+  await Promise.all([reloadFrame(cIframe), reloadFrame(aIframe)]);
+  // After reload, the URL override is reapplied — wait for both apps' globals.
+  await waitFor(() => typeof cWin().acceptJob === 'function' && typeof cWin().getStore === 'function',
+    { label: 'contractor globals' });
+  await waitFor(() => typeof aWin().createJob === 'function' && typeof aWin().getStore === 'function',
+    { label: 'admin globals' });
+  // And wait for the store to finish first-load init
+  await waitFor(() => !!cWin().getState() && !!aWin().getState(), { label: 'stores ready' });
+}
+
+/* =======================================================================
+   TEST SUITE
+   ======================================================================= */
+
+describe('§1–2  App boot');
+
+test('contractor app loads and renders its brand', async () => {
+  await waitFor(() => cIframe.contentDocument?.querySelector('.brand h1'), { label: 'contractor brand' });
+  const txt = cIframe.contentDocument.querySelector('.brand h1').textContent;
+  expect(txt).toContain('Field-Flow');
+});
+
+test('admin app loads with the dispatch brand', async () => {
+  await waitFor(() => aIframe.contentDocument?.querySelector('.brand-name'), { label: 'admin brand' });
+  const txt = aIframe.contentDocument.querySelector('.brand-name').textContent;
+  expect(txt).toContain('Field-Flow');
+  expect(txt.toLowerCase()).toContain('dispatch');
+});
+
+test('both apps share the same store (schemaVersion: 2)', () => {
+  const s = getState();
+  expect(s).toBeTruthy();
+  expect(s.schemaVersion).toBe(2);
+  expect(Array.isArray(s.jobs)).toBe(true);
+  expect(Array.isArray(s.materialDb)).toBe(true);
+  expect(Array.isArray(s.contractors)).toBe(true);
+});
+
+test('iframes booted with the expected identity per tab', () => {
+  // Each iframe reads its own ?as=<id> override via identity.js. We assert
+  // through CFF.identity.get() rather than sessionStorage, because the two
+  // iframes share a sessionStorage namespace (same origin, same top-level
+  // browsing context) and the URL override is precisely what disambiguates.
+  expect(cWin().CFF.identity.get()).toBe(CONTRACTOR_ID);
+  expect(aWin().CFF.identity.get()).toBe(ADMIN_ID);
+});
+
+describe('§3–4  Seed data integrity');
+
+test('CT-7782 matches the design doc (Jane Smith, $750)', () => {
+  const job = getJob('CT-7782');
+  expect(job).toBeTruthy();
+  expect(job.client_details.name).toBe('Jane Smith');
+  expect(job.labor_fixed_price).toBe(750.00);
+  expect(job.status).toBe('pending');
+  expect(job.client_details.coords).toMatchObject({ lat: 32.8407, lng: -83.6324 });
+});
+
+test('MAT-99 matches the design doc (Bag of Concrete 80lb @ $5.75)', () => {
+  const m = getMaterial('MAT-99');
+  expect(m).toBeTruthy();
+  expect(m.description).toContain('Concrete');
+  expect(m.local_price).toBe(5.75);
+  expect(m.unit).toBe('bag');
+});
+
+test('material price book has at least 12 items', () => {
+  expect(getState().materialDb.length).toBeGreaterThanOrEqual(12);
+});
+
+test('seed contractors include Mike Torres (c-mike)', () => {
+  const c = getState().contractors.find(x => x.id === 'c-mike');
+  expect(c).toBeTruthy();
+  expect(c.name).toBe('Mike Torres');
+  expect(c.trade).toBe('Plumbing');
+});
+
+describe('§5.1  ADD_JOB — admin pushes new ticket to field');
+
+test('admin createJob() inserts a pending job', async () => {
+  const before = getState().jobs.length;
+  const job = await aWin().createJob({
+    name: 'Test Client',
+    address: '1 Test Lane, Macon, GA',
+    phone: '(478) 555-0000',
+    lat: '32.84', lng: '-83.63',
+    trade: 'Plumbing',
+    price: '500',
+    description: 'Smoke-test job — auto-created by test runner.',
+  });
+  expect(job).toBeTruthy();
+  await wait(120);
+  const s = getState();
+  expect(s.jobs.length).toBe(before + 1);
+  const newest = s.jobs[0]; // unshift'd to top
+  expect(newest.client_details.name).toBe('Test Client');
+  expect(newest.labor_fixed_price).toBe(500.00);
+  expect(newest.status).toBe('pending');
+});
+
+test('contractor sees the new job rendered in the Available list', async () => {
+  // Ensure the contractor is on the Available tab and let it re-render.
+  cWin().getStore && cWin().getState();
+  await wait(150);
+  const cards = cIframe.contentDocument.querySelectorAll('[data-open-job]');
+  const ids = [...cards].map(c => c.getAttribute('data-open-job'));
+  expect(ids).toContain(getState().jobs[0].job_id);
+});
+
+describe('§5.2  JOB_ACCEPT');
+
+test('contractor.acceptJob("CT-7782") → status accepted by c-mike', async () => {
+  await cWin().acceptJob('CT-7782');
+  await wait(120);
+  const j = getJob('CT-7782');
+  expect(j.status).toBe('accepted');
+  expect(j.acceptedBy).toBe(CONTRACTOR_ID);
+  expect(j.acceptedAt).toBeGreaterThan(0);
+});
+
+test('admin sees an "accepted" event in the feed', async () => {
+  const events = getState().events || [];
+  const ev = events.find(e => e.type === 'accepted' && e.job_id === 'CT-7782');
+  expect(ev).toBeTruthy();
+  expect(ev.contractor_id).toBe(CONTRACTOR_ID);
+  expect(ev.contractor).toBe('Mike Torres');
+});
+
+describe('§5.3  GPS_GO link is constructed correctly');
+
+test('gpsGo() opens a Google Maps URL with the job\'s coords', async () => {
+  expect(typeof cWin().gpsGo).toBe('function');
+  // Stub window.open inside the contractor frame so we capture the URL
+  // instead of actually opening a tab.
+  const captured = { urls: [] };
+  const origOpen = cWin().open;
+  cWin().open = (url) => { captured.urls.push(url); return null; };
+  try {
+    cWin().gpsGo(getJob('CT-7782'));
+  } finally {
+    cWin().open = origOpen;
+  }
+  // gpsGo first attempts a geo: deep link; when that returns null
+  // (window.open returning null in iframe) it falls back to Google Maps.
+  // Either URL should reference the job's coords.
+  const allUrls = captured.urls.join(' | ');
+  expect(allUrls).toContain('32.8407');
+  expect(allUrls).toContain('-83.6324');
+  // At least one of the URLs should be the maps fallback.
+  expect(captured.urls.some(u => u.includes('google.com/maps'))).toBe(true);
+});
+
+describe('§5.4  CLOCK_IN / OUT — labor logging');
+
+test('contractor.clockIn → status in_progress + active segment', async () => {
+  await cWin().clockIn('CT-7782');
+  await wait(120);
+  const j = getJob('CT-7782');
+  expect(j.status).toBe('in_progress');
+  const open = j.timeLog.find(s => s.end == null);
+  expect(open).toBeTruthy();
+  expect(open.start).toBeGreaterThan(0);
+});
+
+test('time accumulates while clocked in', async () => {
+  await wait(1200);
+  const j = getJob('CT-7782');
+  const seg = j.timeLog.find(s => s.end == null);
+  const elapsed = Date.now() - seg.start;
+  expect(elapsed).toBeGreaterThan(1000);
+});
+
+test('contractor.clockOut → status paused + segment closed', async () => {
+  await cWin().clockOut('CT-7782');
+  await wait(120);
+  const j = getJob('CT-7782');
+  expect(j.status).toBe('paused');
+  const open = j.timeLog.find(s => s.end == null);
+  expect(open).toBeNull();
+  const closed = j.timeLog[j.timeLog.length - 1];
+  expect(closed.end).toBeGreaterThan(closed.start);
+});
+
+describe('§5.5  MATERIAL ENTRY');
+
+test('changeMaterial(+2) records 2 × MAT-99 on the job', async () => {
+  await cWin().changeMaterial('CT-7782', 'MAT-99', 2);
+  await wait(80);
+  const j = getJob('CT-7782');
+  const line = j.materials.find(m => m.sku === 'MAT-99');
+  expect(line).toBeTruthy();
+  expect(line.qty).toBe(2);
+});
+
+test('materialsTotal helper returns 2 × $5.75 = $11.50', () => {
+  const j = getJob('CT-7782');
+  const total = cWin().CFF.stateHelpers.materialsTotal(getState(), j);
+  expect(total).toBeCloseTo(11.50, 2);
+});
+
+test('changeMaterial below 0 removes the line entirely', async () => {
+  await cWin().changeMaterial('CT-7782', 'MAT-99', -5);
+  await wait(80);
+  const j = getJob('CT-7782');
+  expect(!!j.materials.find(m => m.sku === 'MAT-99')).toBe(false);
+  // Re-add for the invoice test
+  await cWin().changeMaterial('CT-7782', 'MAT-99', 2);
+  await wait(80);
+});
+
+describe('§5.6  BUILD_INVOICE');
+
+test('generateInvoice merges labor + materials = $761.50', async () => {
+  const inv = await cWin().generateInvoice('CT-7782');
+  await wait(120);
+  expect(inv).toBeTruthy();
+  expect(inv.labor).toBe(750.00);
+  expect(inv.materials_total).toBeCloseTo(11.50, 2);
+  expect(inv.total).toBeCloseTo(761.50, 2);
+  expect(inv.line_items.length).toBe(1);
+  expect(inv.line_items[0].sku).toBe('MAT-99');
+  expect(inv.line_items[0].qty).toBe(2);
+  expect(inv.contractor_id).toBe(CONTRACTOR_ID);
+});
+
+test('job is marked invoiced after generateInvoice', () => {
+  expect(getJob('CT-7782').status).toBe('invoiced');
+});
+
+describe('§5.7  NOTIFICATION — admin sees full event trail');
+
+test('event log contains accepted, clock_in, clock_out, invoiced for CT-7782', async () => {
+  await wait(150);
+  const events = (getState().events || []).filter(e => e.job_id === 'CT-7782');
+  const types = events.map(e => e.type).reverse();
+  expect(types).toContain('accepted');
+  expect(types).toContain('clock_in');
+  expect(types).toContain('clock_out');
+  expect(types).toContain('invoiced');
+  const inv = events.find(e => e.type === 'invoiced');
+  expect(inv.total).toBeCloseTo(761.50, 2);
+});
+
+describe('§6  PRICE_SYNC — admin edit reaches contractor live');
+
+test('admin updates MAT-99 price via the shared store', async () => {
+  await aWin().getStore().update((s) =>
+    aWin().CFF.stateHelpers.updateMaterialInDb(s, 'MAT-99', 'local_price', 7.00));
+  await wait(150);
+  expect(getMaterial('MAT-99').local_price).toBe(7.00);
+});
+
+test('contractor reflects the updated price via storage propagation', async () => {
+  // Wait for the contractor's storage handler to apply the new state, then
+  // check by inspecting the contractor's live state object.
+  await waitFor(() => {
+    const m = cWin().getState()?.materialDb.find(x => x.sku === 'MAT-99');
+    return m && m.local_price === 7.00;
+  }, { label: 'cross-tab price sync', timeout: 2000 });
+
+  const m = cWin().getState().materialDb.find(x => x.sku === 'MAT-99');
+  expect(m.local_price).toBe(7.00);
+});
+
+describe('§7  Identity — multi-contractor support');
+
+test('admin createJob is attributed to the admin tab\'s identity', () => {
+  // The "Test Client" job was created with the admin iframe's identity (c-aisha).
+  const ev = (getState().events || []).find(
+    e => e.type === 'job_created' && e.client === 'Test Client');
+  expect(ev).toBeTruthy();
+  expect(ev.contractor_id).toBe(ADMIN_ID);
+});
+
+test('contractor jobs are correctly filtered by acceptedBy', () => {
+  const helpers = cWin().CFF.stateHelpers;
+  const mine = helpers.jobsForContractor(getState(), CONTRACTOR_ID);
+  expect(mine.some(j => j.job_id === 'CT-7782')).toBe(true);
+});
+
+/* =======================================================================
+   RUNNER
+   ======================================================================= */
+
+async function runAll() {
+  consoleEl.innerHTML = '';
+  let pass = 0, fail = 0, total = 0;
+  statusBadge.className = 'badge running'; statusBadge.textContent = 'running';
+
+  logRow({ glyph: '▸', msg: '<b>Resetting state and reloading both apps…</b>', cls: 'info' });
+  try {
+    await resetAll();
+    logRow({ glyph: '✓', msg: 'fresh state seeded · both iframes ready', cls: 'pass' });
+  } catch (e) {
+    logRow({ glyph: '✗', msg: 'failed to reset/load apps: ' + e.message, cls: 'fail' });
+    statusBadge.className = 'badge fail'; statusBadge.textContent = 'fail';
+    return;
+  }
+
+  for (const t of tests) {
+    if (t.section) { logRow({ glyph: '◆', msg: t.section, cls: 'head' }); continue; }
+    total++;
+    try {
+      await t.fn();
+      pass++;
+      logRow({ glyph: '✓', msg: t.name, cls: 'pass' });
+    } catch (e) {
+      fail++;
+      logRow({ glyph: '✗', msg: t.name, detail: e.message, cls: 'fail' });
+    }
+    testCountEl.textContent = `${pass}/${total}`;
+    testCountEl.className = 'badge ' + (fail ? 'fail' : 'pass');
+  }
+
+  const ok = fail === 0;
+  logRow({
+    glyph: ok ? '★' : '✗',
+    msg: `${pass} passed · ${fail} failed · ${total} total`,
+    cls: 'summary ' + (ok ? 'ok' : 'bad'),
+  });
+  statusBadge.className = 'badge ' + (ok ? 'pass' : 'fail');
+  statusBadge.textContent = ok ? 'all green' : `${fail} failure${fail === 1 ? '' : 's'}`;
+}
+
+document.getElementById('runBtn').addEventListener('click', () => runAll());
+document.getElementById('resetBtn').addEventListener('click', async () => {
+  document.getElementById('resetBtn').disabled = true;
+  consoleEl.innerHTML = '';
+  logRow({ glyph: '▸', msg: 'Clearing state and reloading apps…', cls: 'info' });
+  await resetAll();
+  logRow({ glyph: '✓', msg: 'Reset complete', cls: 'pass' });
+  statusBadge.className = 'badge idle'; statusBadge.textContent = 'idle';
+  testCountEl.textContent = '0/0'; testCountEl.className = 'badge idle';
+  document.getElementById('resetBtn').disabled = false;
+});
+
+cIframe.addEventListener('load', () => { cStatus.className = 'badge pass'; cStatus.textContent = 'ready'; });
+aIframe.addEventListener('load', () => { aStatus.className = 'badge pass'; aStatus.textContent = 'ready'; });
+</script>
+</body>
+</html>
